@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Orbe Assistente 3D</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, uma ferramenta viva
+   IDEA um núcleo de energia que respira, escuta e fala
+   PICTURE esfera 3D deformável (Three.js) que muda com o estado da IA
+   COLOUR noite #070b14, tinta #e8eef8, ciano #38e1ff, violeta #8b5cff, coral #ff6b6b
+   TYPE Inter Tight 700 + Inter
+   LAYOUT orbe no centro ocupando ~50% da tela; conversa e entrada embaixo; no celular, empilhado */
+:root{color-scheme:dark;--bg:#070b14;--ink:#e8eef8;--dim:#93a1b8;--line:#1c2638;--panel:#0d1424;--cy:#38e1ff;--vi:#8b5cff;--co:#ff6b6b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 80% at 50% 30%,#101a33 0,var(--bg) 60%);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.app{min-height:100%;display:grid;grid-template-rows:auto minmax(320px,1fr) auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));padding-block:20px;max-width:1100px;margin:0 auto;gap:12px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{font:700 clamp(28px,4vw,40px)/1.05 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em;margin:0}
+.state{font-size:14px;color:var(--dim);display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--cy);box-shadow:0 0 12px var(--cy)}
+.stage{position:relative;min-height:320px}
+.stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+.caption{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:17px;color:var(--ink);padding:0 8px;pointer-events:none;text-shadow:0 2px 12px #000}
+.bottom{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.log{max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+.msg{padding:10px 14px;border-radius:14px;max-width:85%;font-size:15px;overflow-wrap:anywhere}
+.msg.u{align-self:flex-end;background:#1b2440}
+.msg.a{align-self:flex-start;background:var(--panel);border:1px solid var(--line)}
+form{display:flex;gap:8px;align-items:center}
+input{flex:1;font:16px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:12px 18px;outline:none}
+input:focus{border-color:var(--cy)}
+button{font:500 15px Inter,sans-serif;border:0;border-radius:999px;min-height:46px;padding:0 18px;cursor:pointer;color:#06101c;background:var(--cy)}
+button:hover{filter:brightness(1.1)}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button.mic{width:46px;padding:0;background:var(--vi);color:#fff;font-size:20px}
+button.mic.on{background:var(--co)}
+button.ghost{background:transparent;color:var(--dim);border:1px solid var(--line)}
+.note{font-size:13px;color:var(--dim);margin:0}
+@media(max-width:600px){.app{grid-template-rows:auto minmax(280px,46svh) auto}.msg{max-width:92%}}
+@media(prefers-reduced-motion:reduce){.dot{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Orbe</h1>
+    <div class="state"><span class="dot" id="dot"></span><span id="stateTxt">Pronto</span></div>
+  </header>
+  <div class="stage" id="stage"><div class="caption" id="caption">Toque no microfone ou escreva uma pergunta.</div></div>
+  <div class="bottom">
+    <div class="log" id="log" aria-live="polite"></div>
+    <form id="f">
+      <button type="button" class="mic" id="mic" title="Falar" aria-label="Falar">🎙</button>
+      <input id="q" autocomplete="off" placeholder="Pergunte qualquer coisa…">
+      <button type="submit">Enviar</button>
+      <button type="button" class="ghost" id="clear" title="Limpar conversa">Limpar</button>
+    </form>
+    <form id="keyForm" hidden>
+      <input id="key" type="password" autocomplete="off" placeholder="Chave da API do Gemini (grátis no Google AI Studio)">
+      <button type="submit" class="ghost">Salvar chave</button>
+    </form>
+    <p class="note" id="keyMsg"></p>
+    <p class="note" id="note">MVP: esfera 3D em Three.js, voz por ditado, resposta da IA e leitura em voz alta.</p>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const stage=$('stage'),cap=$('caption'),log=$('log'),q=$('q'),mic=$('mic'),dot=$('dot'),stTxt=$('stateTxt');
+const COLORS={idle:'#38e1ff',listening:'#ff6b6b',thinking:'#8b5cff',speaking:'#38e1ff'};
+const LABEL={idle:'Pronto',listening:'Ouvindo…',thinking:'Pensando…',speaking:'Falando…'};
+const AMP={idle:.08,listening:.22,thinking:.14,speaking:.3};
+const SPEED={idle:.6,listening:1.8,thinking:3.2,speaking:2.4};
+let mode='idle',amp=.08,speed=.6,history=[];
+function setMode(m){mode=m;stTxt.textContent=LABEL[m];dot.style.background=COLORS[m];dot.style.boxShadow='0 0 12px '+COLORS[m];if(window.orbColor)window.orbColor(COLORS[m]);}
+
+/* ---------- cena 3D ---------- */
+if(window.THREE){
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  stage.prepend(renderer.domElement);
+  const scene=new THREE.Scene();
+  const cam=new THREE.PerspectiveCamera(45,1,.1,100);cam.position.z=4.2;
+  const geo=new THREE.IcosahedronGeometry(1,5);
+  const base=geo.attributes.position.array.slice();
+  const wire=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x38e1ff,wireframe:true,transparent:true,opacity:.55}));
+  const core=new THREE.Mesh(new THREE.SphereGeometry(.62,48,48),new THREE.MeshBasicMaterial({color:0x8b5cff,transparent:true,opacity:.35}));
+  const halo=new THREE.Mesh(new THREE.SphereGeometry(1.35,48,48),new THREE.MeshBasicMaterial({color:0x38e1ff,transparent:true,opacity:.05,side:THREE.BackSide}));
+  scene.add(halo,core,wire);
+  // partículas
+  const pg=new THREE.BufferGeometry(),N=600,pp=new Float32Array(N*3);let s=7;
+  const rnd=()=>(s=s*16807%2147483647)/2147483647;
+  for(let i=0;i<N;i++){const r=1.8+rnd()*1.6,t=rnd()*Math.PI*2,p=Math.acos(2*rnd()-1);pp[i*3]=r*Math.sin(p)*Math.cos(t);pp[i*3+1]=r*Math.sin(p)*Math.sin(t);pp[i*3+2]=r*Math.cos(p);}
+  pg.setAttribute('position',new THREE.BufferAttribute(pp,3));
+  const pts=new THREE.Points(pg,new THREE.PointsMaterial({color:0x9fb4ff,size:.02,transparent:true,opacity:.7}));
+  scene.add(pts);
+  window.orbColor=c=>{wire.material.color.set(c);halo.material.color.set(c);};
+  const ro=new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();});
+  ro.observe(stage);
+  let t=0;const pos=geo.attributes.position;
+  function frame(){
+    amp+=(AMP[mode]-amp)*.06;speed+=(SPEED[mode]-speed)*.06;
+    t+=reduce?0:.016*speed;
+    for(let i=0;i<pos.count;i++){
+      const x=base[i*3],y=base[i*3+1],z=base[i*3+2];
+      const n=Math.sin(x*3+t)*Math.cos(y*3+t*1.3)*Math.sin(z*3+t*.7);
+      const k=1+amp*n+(mode==='speaking'?amp*.4*Math.sin(t*6):0);
+      pos.array[i*3]=x*k;pos.array[i*3+1]=y*k;pos.array[i*3+2]=z*k;
+    }
+    pos.needsUpdate=true;
+    wire.rotation.y+=reduce?0:.003*speed;wire.rotation.x+=reduce?0:.001*speed;
+    pts.rotation.y-=reduce?0:.0008*speed;
+    core.scale.setScalar(1+amp*.6*Math.sin(t*2));
+    renderer.render(scene,cam);requestAnimationFrame(frame);
+  }
+  frame();
+}else{cap.textContent='Não foi possível carregar o 3D, mas o chat funciona.';}
+
+/* ---------- adaptadores para rodar fora do Claude ---------- */
+// IA: Google Gemini (chave grátis em https://aistudio.google.com/apikey), guardada só no seu navegador
+function getKey(){try{return localStorage.getItem('orbe_gemini_key')||'';}catch(e){return '';}}
+$('keyForm').hidden=false;
+$('key').value=getKey();
+$('keyForm').addEventListener('submit',e=>{e.preventDefault();try{localStorage.setItem('orbe_gemini_key',$('key').value.trim());}catch(err){}$('keyMsg').textContent='Chave salva neste navegador.';});
+function geminiSample(){
+  return async(msgs)=>{
+    const key=$('key').value.trim()||getKey();
+    if(!key)throw {code:'no_key'};
+    const contents=msgs.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents})});
+    if(r.status===429)throw {code:'rate_limited'};
+    if(!r.ok)throw {code:'api_error'};
+    const j=await r.json();
+    return {text:j?.candidates?.[0]?.content?.parts?.map(p=>p.text).join('')||''};
+  };
+}
+// Voz -> texto: Web Speech API (Chrome/Edge)
+function webDictation(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return null;
+  let rec=null,cbs={p:()=>{},f:()=>{},s:()=>{}};
+  return{
+    onPartial:f=>cbs.p=f,onFinal:f=>cbs.f=f,onState:f=>cbs.s=f,
+    start(){rec=new SR();rec.lang='pt-BR';rec.interimResults=true;
+      rec.onresult=e=>{let t='';for(const r of e.results)t+=r[0].transcript;(e.results[e.results.length-1].isFinal?cbs.f:cbs.p)({text:t});};
+      rec.onend=()=>cbs.s({state:'idle',reason:'stopped'});
+      rec.start();cbs.s({state:'listening'});return Promise.resolve();},
+    stop(){if(rec)rec.stop();return Promise.resolve();}
+  };
+}
+// Texto -> voz: speechSynthesis do navegador
+function webTTS(){
+  if(!('speechSynthesis' in window))return null;
+  return{speak:text=>new Promise(res=>{const u=new SpeechSynthesisUtterance(text);u.lang='pt-BR';u.onend=res;u.onerror=res;speechSynthesis.cancel();speechSynthesis.speak(u);}),stop(){speechSynthesis.cancel();}};
+}
+
+/* ---------- conversa ---------- */
+function add(role,text){const d=document.createElement('div');d.className='msg '+(role==='user'?'u':'a');d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
+let sample=null,tts=null,dict=null;
+(async()=>{try{sample=await claude.use('sample');}catch(e){}
+  try{tts=await claude.use('tts');}catch(e){}
+  try{dict=await claude.use('dictation');}catch(e){}
+  if(!sample)sample=geminiSample();
+  if(!dict)dict=webDictation();
+  if(!tts)tts=webTTS();
+  if(!dict)mic.hidden=true;
+  if(dict){
+    dict.onPartial(({text})=>{q.value=text;cap.textContent=text;});
+    dict.onFinal(({text})=>{q.value=text;});
+    dict.onState(({state})=>{const on=state==='listening';mic.classList.toggle('on',on);if(on)setMode('listening');else if(mode==='listening'){setMode('idle');if(q.value.trim())ask(q.value.trim());}});
+  }
+})();
+
+mic.onclick=()=>{if(!dict)return;if(mode==='listening'){dict.stop().catch(()=>{});return;}
+  if(tts)try{tts.stop();}catch(e){}
+  q.value='';dict.start().catch(e=>{setMode('idle');if(e&&e.code==='not_granted')mic.hidden=true;});};
+$('f').addEventListener('submit',e=>{e.preventDefault();const v=q.value.trim();if(v)ask(v);});
+$('clear').onclick=()=>{history=[];log.textContent='';cap.textContent='Conversa limpa. Pode perguntar de novo.';if(tts)try{tts.stop();}catch(e){}setMode('idle');};
+
+let busy=false;
+async function ask(text){
+  if(busy)return;busy=true;q.value='';add('user',text);
+  if(!sample){add('assistant','A IA só responde quando o Orbe é aberto dentro do Claude.');busy=false;return;}
+  setMode('thinking');cap.textContent='Pensando…';
+  history.push({role:'user',content:text});
+  const sys='Você é o Orbe, um assistente de voz simpático em português do Brasil. Responda em no máximo 3 frases curtas, sem markdown, pronto para ser lido em voz alta.\n\n';
+  const msgs=history.slice(-10).map((m,i,a)=>i===a.length-1?{role:'user',content:sys+m.content}:m);
+  const bubble=add('assistant','…');
+  try{
+    const r=await sample(msgs,{modelTier:'quick',cache:false,onText:({text})=>{bubble.textContent=text;cap.textContent=text;}});
+    const ans=(r.text||'').trim()||'Não consegui responder agora.';
+    bubble.textContent=ans;cap.textContent=ans;history.push({role:'assistant',content:ans});
+    if(tts){setMode('speaking');try{await tts.speak(ans,{language:'pt-BR'});}catch(e){} }
+  }catch(e){
+    const msg=e&&e.code==='no_key'?'Cole sua chave do Gemini no campo abaixo para eu responder.':e&&e.code==='api_error'?'A API do Gemini recusou o pedido. Confira a chave.':e&&e.code==='rate_limited'?'Muitas perguntas seguidas. Espere um pouco.':e&&e.code==='not_granted'?'Permissão da IA negada nesta página.':'Algo deu errado. Tente de novo.';
+    bubble.textContent=msg;cap.textContent=msg;history.pop();
+  }
+  setMode('idle');busy=false;
+}
+if(tts)tts.onState&&tts.onState(({state})=>{if(state==='idle'&&mode==='speaking')setMode('idle');});
+}
+</script>
+</body>
+</html>
