@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Avatar IA</title>
+<style>
+  /* ---- Tokens de design ---- */
+  /* Layout: tela escura; avatar 3D ao centro, painel de conversa embaixo. */
+  :root{
+    --bg:#0b1020; --bg2:#121a33;
+    --surface:rgba(20,28,52,.72); --surface-2:rgba(32,43,78,.72);
+    --fg:#eef2ff; --muted:#9fb0d6;
+    --accent:#5ad1ff; --accent-2:#8b7bff;
+    --ok:#39d98a; --err:#ff6b7a; --rec:#ff5d73;
+    --border:rgba(130,150,210,.22);
+    --radius:16px;
+    --font:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    --display:"Space Grotesk",var(--font);
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{
+    margin:0; font-family:var(--font); color:var(--fg);
+    background:
+      radial-gradient(1200px 600px at 50% -10%, #1c2a52 0%, transparent 60%),
+      linear-gradient(180deg, var(--bg) 0%, #070a15 100%);
+    min-height:100%; overflow-x:hidden;
+  }
+  h1,h2,h3{font-family:var(--display); font-weight:600; text-wrap:balance; margin:0}
+  button{font-family:var(--font); cursor:pointer}
+  .wrap{
+    min-height:100%;
+    padding-left:max(16px, env(safe-area-inset-left,0px));
+    padding-right:max(16px, env(safe-area-inset-right,0px));
+    padding-block:24px;
+    display:flex; flex-direction:column; align-items:center; gap:18px;
+  }
+  .card{
+    width:100%; max-width:430px; background:var(--surface); border:1px solid var(--border);
+    border-radius:var(--radius); padding:26px 24px; backdrop-filter:blur(10px);
+    box-shadow:0 20px 60px rgba(0,0,0,.45); display:flex; flex-direction:column; gap:14px;
+  }
+  .brand{display:flex; align-items:center; gap:10px; margin-bottom:2px}
+  .brand .dot{width:12px;height:12px;border-radius:50%;
+    background:radial-gradient(circle at 30% 30%, var(--accent), var(--accent-2));
+    box-shadow:0 0 16px var(--accent)}
+  .brand h1{font-size:20px; letter-spacing:.2px}
+  .card p.hint{margin:0; color:var(--muted); font-size:13px; line-height:1.5}
+  label{font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em}
+  .field{display:flex; flex-direction:column; gap:6px}
+  input,select{
+    width:100%; padding:12px 14px; border-radius:12px; background:var(--bg2);
+    border:1px solid var(--border); color:var(--fg); font-size:15px; outline:none;
+  }
+  input:focus,select:focus{border-color:var(--accent); box-shadow:0 0 0 3px rgba(90,209,255,.18)}
+  .btn{border:none; border-radius:12px; padding:13px 16px; font-size:15px; font-weight:600;
+    color:#071022; background:linear-gradient(180deg, var(--accent), #35b7e8);
+    transition:transform .08s ease, filter .15s ease;}
+  .btn:hover{filter:brightness(1.05)}
+  .btn:active{transform:translateY(1px)}
+  .btn.ghost{background:transparent; color:var(--fg); border:1px solid var(--border)}
+  .msg{font-size:13px; min-height:16px}
+  .msg.err{color:var(--err)} .msg.ok{color:var(--ok)}
+  .tip{font-size:12px;color:var(--muted);line-height:1.5;background:var(--bg2);
+    border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+  .choices{display:flex; gap:12px}
+  .choice{flex:1; border:1px solid var(--border); border-radius:14px; padding:14px; background:var(--bg2);
+    text-align:center; color:var(--fg); display:flex; flex-direction:column; align-items:center; gap:8px;
+    transition:border-color .15s, transform .08s;}
+  .choice:hover{transform:translateY(-2px)}
+  .choice.sel{border-color:var(--accent); box-shadow:0 0 0 3px rgba(90,209,255,.18)}
+  .choice .ico{font-size:30px}
+  .choice small{color:var(--muted)}
+
+  #scene-screen{width:100%; max-width:900px; display:flex; flex-direction:column; gap:14px; flex:1}
+  .topbar{display:flex; align-items:center; justify-content:space-between; gap:10px}
+  .topbar .who{display:flex; align-items:center; gap:10px}
+  .pill{font-size:12px; color:var(--muted); border:1px solid var(--border);
+    padding:4px 10px; border-radius:999px; background:var(--surface)}
+  .stage{position:relative; width:100%; aspect-ratio:16/11; max-height:52vh; border-radius:20px;
+    overflow:hidden; border:1px solid var(--border);
+    background:radial-gradient(900px 500px at 50% 18%, #1a2748 0%, transparent 62%), #090e1b;}
+  #canvas3d{display:block; width:100%; height:100%}
+  .state-tag{position:absolute; top:12px; left:12px; z-index:2; font-size:12px; color:var(--fg);
+    background:rgba(10,15,30,.6); border:1px solid var(--border); border-radius:999px; padding:5px 12px;
+    display:flex; align-items:center; gap:7px;}
+  .state-tag .d{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .state-tag.speaking .d{background:var(--ok); box-shadow:0 0 10px var(--ok)}
+  .state-tag.thinking .d{background:var(--accent); box-shadow:0 0 10px var(--accent); animation:pulse 1s infinite}
+  .state-tag.listening .d{background:var(--rec); box-shadow:0 0 10px var(--rec); animation:pulse .7s infinite}
+  @keyframes pulse{50%{opacity:.35}}
+
+  .chat{background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:14px;
+    display:flex; flex-direction:column; gap:12px; min-height:140px;}
+  .log{display:flex; flex-direction:column; gap:10px; max-height:220px; overflow-y:auto; padding-right:4px}
+  .bubble{max-width:85%; padding:10px 13px; border-radius:14px; font-size:14px; line-height:1.5;
+    white-space:pre-wrap; word-wrap:break-word; min-width:0}
+  .bubble.ai{align-self:flex-start; background:var(--surface-2); border:1px solid var(--border); border-bottom-left-radius:4px}
+  .bubble.me{align-self:flex-end; background:linear-gradient(180deg, var(--accent-2), #6a5bdf); color:#fff; border-bottom-right-radius:4px}
+  .composer{display:flex; gap:10px; align-items:center}
+  .composer input{flex:1}
+  /* botão de microfone (autorização de voz) */
+  .mic{width:48px; height:48px; flex:0 0 auto; border-radius:12px; border:1px solid var(--border);
+    background:var(--bg2); color:var(--fg); display:flex; align-items:center; justify-content:center;
+    transition:transform .08s, border-color .15s, background .15s;}
+  .mic:hover{transform:translateY(-1px); border-color:var(--accent)}
+  .mic svg{width:22px; height:22px}
+  .mic.rec{background:linear-gradient(180deg,var(--rec),#e0384f); color:#fff; border-color:transparent;
+    animation:micpulse 1s infinite}
+  @keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,93,115,.5)}50%{box-shadow:0 0 0 8px rgba(255,93,115,0)}}
+  .toggle-speak{display:flex; align-items:center; gap:7px; color:var(--muted); font-size:13px; user-select:none}
+  .toggle-speak input{width:auto}
+  .foot{color:var(--muted); font-size:12px; text-align:center; line-height:1.5}
+  a{color:var(--accent)}
+  @media (max-width:430px){ .card{padding:22px 18px} .stage{max-height:44vh} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- TELA 1: LOGIN -->
+  <section class="card" id="login-screen">
+    <div class="brand"><span class="dot"></span><h1>Avatar IA</h1></div>
+    <p class="hint">Entre para começar. Este login é local, só pra identificar você neste dispositivo (nenhum dado é enviado a lugar nenhum).</p>
+    <div class="field"><label for="login-user">Usuário</label>
+      <input id="login-user" type="text" autocomplete="username" placeholder="seu nome"></div>
+    <div class="field"><label for="login-pass">Senha</label>
+      <input id="login-pass" type="password" autocomplete="current-password" placeholder="••••••"></div>
+    <button class="btn" id="login-btn">Entrar</button>
+    <div class="msg" id="login-msg"></div>
+  </section>
+
+  <!-- TELA 2: PROVEDOR + CHAVE -->
+  <section class="card" id="token-screen" hidden>
+    <div class="brand"><span class="dot"></span><h1>Conectar a IA</h1></div>
+    <div class="field"><label for="provider">Como você quer conversar</label>
+      <select id="provider">
+        <option value="demo">Modo demonstração — grátis, sem chave</option>
+        <option value="gemini">Google Gemini — grátis (precisa de chave gratuita)</option>
+        <option value="anthropic">Anthropic / Claude — pago (precisa de chave)</option>
+      </select></div>
+    <div class="tip" id="provider-tip"></div>
+    <div class="field" id="key-field" hidden><label for="token" id="key-label">Chave de acesso</label>
+      <input id="token" type="password" placeholder="cole sua chave aqui"></div>
+    <div class="field" id="model-field" hidden><label for="model">Modelo</label>
+      <select id="model"></select></div>
+    <button class="btn" id="token-btn">Continuar</button>
+    <button class="btn ghost" id="token-back">Voltar</button>
+    <div class="msg" id="token-msg"></div>
+  </section>
+
+  <!-- TELA 3: ESCOLHA DE AVATAR -->
+  <section class="card" id="avatar-screen" hidden>
+    <div class="brand"><span class="dot"></span><h1>Escolha seu avatar</h1></div>
+    <p class="hint">Como você quer que a IA apareça?</p>
+    <div class="choices">
+      <button class="choice sel" data-gender="male" id="choice-male">
+        <span class="ico">🧑</span><strong>Masculino</strong><small>voz e visual masculinos</small></button>
+      <button class="choice" data-gender="female" id="choice-female">
+        <span class="ico">👩</span><strong>Feminino</strong><small>voz e visual femininos</small></button>
+    </div>
+    <button class="btn" id="avatar-btn">Começar a conversar</button>
+  </section>
+
+  <!-- TELA 4: CONVERSA + 3D -->
+  <section id="scene-screen" hidden>
+    <div class="topbar">
+      <div class="who"><span class="brand"><span class="dot"></span></span>
+        <h2 id="scene-title" style="font-size:18px">Avatar IA</h2></div>
+      <div style="display:flex; gap:8px; align-items:center">
+        <span class="pill" id="pill-user">—</span>
+        <button class="btn ghost" id="logout-btn" style="padding:8px 12px; font-size:13px">Sair</button></div>
+    </div>
+    <div class="stage">
+      <div class="state-tag" id="state-tag"><span class="d"></span><span id="state-text">Pronto</span></div>
+      <canvas id="canvas3d"></canvas>
+    </div>
+    <div class="chat">
+      <div class="log" id="log"></div>
+      <form class="composer" id="composer">
+        <input id="prompt" type="text" placeholder="Escreva ou use o microfone..." autocomplete="off">
+        <button class="mic" id="mic-btn" type="button" title="Falar por voz" aria-label="Falar por voz">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/>
+            <line x1="8" y1="23" x2="16" y2="23"/></svg>
+        </button>
+        <button class="btn" id="send-btn" type="submit">Enviar</button>
+      </form>
+      <label class="toggle-speak"><input type="checkbox" id="speak-toggle" checked> Falar em voz alta (a boca mexe junto)</label>
+      <div class="msg err" id="chat-msg"></div>
+    </div>
+    <p class="foot">Projeto de estudo &bull; abra no navegador para conversar. Sua chave e sua voz ficam só no seu navegador.</p>
+  </section>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* =======================================================================
+   AVATAR IA — projeto de estudo
+   Telas: login -> provedor/token -> escolha de avatar -> conversa 3D
+   Modos: demo (grátis) / gemini (grátis) / anthropic (pago)
+   Voz: fala em voz alta (saída) e escuta pelo microfone (entrada).
+   ======================================================================= */
+const app = { user:"", provider:"demo", token:"", model:"", gender:"male", history:[], speak:true };
+
+const MODELS = {
+  gemini:[["gemini-2.0-flash","Gemini 2.0 Flash (rápido, grátis)"],["gemini-1.5-flash","Gemini 1.5 Flash (grátis)"]],
+  anthropic:[["claude-sonnet-5-5","Claude Sonnet 5.5 (equilibrado)"],["claude-haiku-5-5","Claude Haiku 5.5 (mais barato)"],["claude-opus-4-8","Claude Opus 4.8 (mais forte)"]],
+};
+const TIPS = {
+  demo:"Grátis e na hora: o avatar responde com frases prontas, só pra você ver o personagem 3D e a boca mexendo. Não é IA de verdade, é só teste.",
+  gemini:"Grátis: crie uma conta no Google AI Studio (aistudio.google.com/apikey), gere uma chave de API e cole aqui. O plano gratuito dá para testar bastante.",
+  anthropic:"Pago: pegue a chave em console.anthropic.com (API Keys). A API é cobrada por uso; é preciso ter créditos.",
+};
+const $ = (id)=>document.getElementById(id);
+function show(id){ ["login-screen","token-screen","avatar-screen","scene-screen"].forEach(s=>$(s).hidden=(s!==id)); }
+
+// ---- TELA 1: LOGIN ----
+$("login-btn").addEventListener("click", ()=>{
+  const u=$("login-user").value.trim(), p=$("login-pass").value, msg=$("login-msg");
+  if(!u||!p){ msg.className="msg err"; msg.textContent="Preencha usuário e senha."; return; }
+  app.user=u; try{ localStorage.setItem("avatarIA_user",u);}catch(e){}
+  msg.textContent=""; show("token-screen");
+});
+
+// ---- TELA 2: PROVEDOR ----
+function refreshProviderUI(){
+  const prov=$("provider").value;
+  $("provider-tip").textContent=TIPS[prov];
+  const needsKey=prov!=="demo";
+  $("key-field").hidden=!needsKey; $("model-field").hidden=!needsKey;
+  if(prov==="gemini") $("key-label").textContent="Chave do Google AI Studio";
+  if(prov==="anthropic") $("key-label").textContent="Token da Anthropic";
+  const sel=$("model"); sel.innerHTML="";
+  (MODELS[prov]||[]).forEach(([v,label])=>{ const o=document.createElement("option"); o.value=v; o.textContent=label; sel.appendChild(o); });
+}
+$("provider").addEventListener("change", refreshProviderUI); refreshProviderUI();
+$("token-btn").addEventListener("click", ()=>{
+  const prov=$("provider").value, msg=$("token-msg"); app.provider=prov;
+  if(prov==="demo"){ app.token=""; app.model=""; msg.textContent=""; show("avatar-screen"); return; }
+  const t=$("token").value.trim();
+  if(!t){ msg.className="msg err"; msg.textContent="Cole a sua chave (ou escolha o Modo demonstração)."; return; }
+  app.token=t; app.model=$("model").value; msg.textContent=""; show("avatar-screen");
+});
+$("token-back").addEventListener("click", ()=>show("login-screen"));
+
+// ---- TELA 3: AVATAR ----
+$("choice-male").addEventListener("click", ()=>selectGender("male"));
+$("choice-female").addEventListener("click", ()=>selectGender("female"));
+function selectGender(g){ app.gender=g;
+  $("choice-male").classList.toggle("sel",g==="male");
+  $("choice-female").classList.toggle("sel",g==="female"); }
+$("avatar-btn").addEventListener("click", ()=>{
+  show("scene-screen"); $("pill-user").textContent=app.user;
+  $("scene-title").textContent=app.gender==="male"?"Alex":"Nina";
+  buildAvatar(app.gender); startRenderLoop();
+  const nome=app.gender==="male"?"Alex":"Nina";
+  const ola=`Olá, ${app.user}! Eu sou ${app.gender==="male"?"o":"a"} ${nome}.`
+    +(app.provider==="demo"?" Estamos no modo demonstração, então minhas respostas são de teste. Pode falar comigo!":" Pode me perguntar o que quiser.");
+  addBubble("ai",ola); if(app.speak) speak(ola);
+});
+$("logout-btn").addEventListener("click", ()=>{ app.token=""; app.history=[]; $("log").innerHTML=""; stopListening(); show("login-screen"); });
+$("speak-toggle").addEventListener("change", e=>app.speak=e.target.checked);
+try{ const su=localStorage.getItem("avatarIA_user"); if(su) $("login-user").value=su; }catch(e){}
+
+// ---- CONVERSA ----
+$("composer").addEventListener("submit", async (e)=>{
+  e.preventDefault(); const input=$("prompt"); const text=input.value.trim(); if(!text) return;
+  input.value=""; $("chat-msg").textContent=""; addBubble("me",text);
+  app.history.push({role:"user",content:text}); setState("thinking","Pensando..."); $("send-btn").disabled=true;
+  try{
+    let reply;
+    if(app.provider==="demo") reply=await askDemo(text);
+    else if(app.provider==="gemini") reply=await askGemini();
+    else reply=await askAnthropic();
+    app.history.push({role:"assistant",content:reply}); addBubble("ai",reply);
+    if(app.speak){ speak(reply); } else { setState("idle","Pronto"); }
+  }catch(err){ setState("idle","Pronto"); $("chat-msg").textContent="Erro: "+err.message; }
+  finally{ $("send-btn").disabled=false; }
+});
+function sysPrompt(){
+  const nome=app.gender==="male"?"Alex":"Nina", art=app.gender==="male"?"o":"a";
+  return `Você é ${art} ${nome}, ${app.gender==="male"?"um assistente":"uma assistente"} de IA simpátic${app.gender==="male"?"o":"a"} e diret${app.gender==="male"?"o":"a"}. Responda em português do Brasil, de forma natural e conversada. Seja conciso.`;
+}
+async function askDemo(text){
+  await new Promise(r=>setTimeout(r,500)); const t=text.toLowerCase();
+  if(/oi|olá|ola|bom dia|boa tarde|boa noite|eai|e ai/.test(t)) return `Oi, ${app.user}! Tudo bem? Esse é o modo de teste, mas já dá pra ver que eu respondo e mexo a boca, né?`;
+  if(/seu nome|quem (é|e) voc|como voc. se chama/.test(t)) return `Eu sou ${app.gender==="male"?"o Alex":"a Nina"}, seu avatar de teste. Com uma chave do Gemini ou da Anthropic eu viro uma IA de verdade.`;
+  if(/\?$/.test(text)) return `Boa pergunta! No modo demonstração eu não penso de verdade, mas no modo Gemini ou Anthropic eu responderia isso certinho.`;
+  const g=[`Entendi, ${app.user}. Isso é só uma resposta de teste pra você ver o avatar funcionando.`,
+    `Legal! No modo de verdade eu daria uma resposta completa sobre isso.`,
+    `Tô te ouvindo! Repara como a boca mexe enquanto eu falo.`,
+    `Esse é o modo grátis de teste. Troque pra Gemini na tela de conexão pra conversar de verdade sem pagar.`];
+  return g[Math.floor(Math.random()*g.length)];
+}
+async function askGemini(){
+  const url=`https://generativelanguage.googleapis.com/v1beta/models/${app.model}:generateContent?key=${encodeURIComponent(app.token)}`;
+  const contents=app.history.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}));
+  const resp=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({systemInstruction:{parts:[{text:sysPrompt()}]},contents})});
+  if(!resp.ok){ let d=resp.statusText; try{const j=await resp.json(); d=j.error?.message||d;}catch(e){}
+    if(resp.status===400&&/API key/i.test(d)) d="chave inválida. Confira a chave do Google AI Studio.";
+    if(resp.status===429) d="limite grátis atingido por enquanto. Tente de novo em alguns minutos.";
+    throw new Error(d); }
+  const data=await resp.json(); const parts=data.candidates?.[0]?.content?.parts||[];
+  return parts.map(p=>p.text||"").join("").trim()||"(sem resposta)";
+}
+async function askAnthropic(){
+  const resp=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",
+    headers:{"content-type":"application/json","x-api-key":app.token,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+    body:JSON.stringify({model:app.model,max_tokens:1024,system:sysPrompt(),messages:app.history})});
+  if(!resp.ok){ let d=resp.statusText; try{const j=await resp.json(); d=j.error?.message||JSON.stringify(j);}catch(e){}
+    if(resp.status===401) d="token inválido. Confira sua API key.";
+    if(resp.status===429) d="limite de uso atingido ou sem créditos na conta.";
+    throw new Error(d); }
+  const data=await resp.json(); return (data.content||[]).map(b=>b.text||"").join("").trim()||"(sem resposta)";
+}
+function addBubble(who,text){ const b=document.createElement("div"); b.className="bubble "+(who==="me"?"me":"ai");
+  b.textContent=text; const log=$("log"); log.appendChild(b); log.scrollTop=log.scrollHeight; }
+function setState(kind,text){ const tag=$("state-tag");
+  tag.className="state-tag"+(kind==="speaking"?" speaking":kind==="thinking"?" thinking":kind==="listening"?" listening":"");
+  $("state-text").textContent=text; }
+
+// ========================================================================
+// ENTRADA DE VOZ (microfone) — pede autorização e transcreve a fala
+// ========================================================================
+let recog=null, listening=false;
+function setupRecognition(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR) return null;
+  const r=new SR(); r.lang="pt-BR"; r.interimResults=true; r.continuous=false;
+  let finalText="";
+  r.onstart=()=>{ listening=true; $("mic-btn").classList.add("rec"); setState("listening","Ouvindo..."); };
+  r.onresult=(e)=>{ let interim=""; finalText="";
+    for(let i=0;i<e.results.length;i++){ const tr=e.results[i][0].transcript;
+      if(e.results[i].isFinal) finalText+=tr; else interim+=tr; }
+    $("prompt").value = (finalText||interim); };
+  r.onerror=(e)=>{ listening=false; $("mic-btn").classList.remove("rec"); setState("idle","Pronto");
+    const map={ "not-allowed":"permissão de microfone negada. Autorize o microfone no navegador.",
+      "service-not-allowed":"o microfone precisa de uma página segura (https) ou localhost. Publique o site ou rode em localhost.",
+      "no-speech":"não ouvi nada. Tente de novo.","audio-capture":"nenhum microfone encontrado." };
+    $("chat-msg").textContent = "Microfone: " + (map[e.error] || e.error); };
+  r.onend=()=>{ listening=false; $("mic-btn").classList.remove("rec");
+    if($("state-text").textContent==="Ouvindo...") setState("idle","Pronto");
+    const t=$("prompt").value.trim();
+    if(t){ $("composer").requestSubmit ? $("composer").requestSubmit() : $("send-btn").click(); } };
+  return r;
+}
+function stopListening(){ if(recog && listening){ try{recog.stop();}catch(e){} } }
+$("mic-btn").addEventListener("click", ()=>{
+  if(!recog) recog=setupRecognition();
+  if(!recog){ $("chat-msg").textContent="Este navegador não tem reconhecimento de voz. Use o Chrome, ou digite."; return; }
+  if(listening){ try{recog.stop();}catch(e){} return; }
+  $("chat-msg").textContent="";
+  try{ recog.start(); }catch(e){ /* já iniciado */ }
+});
+
+// ========================================================================
+// VOZ DE SAÍDA + SINCRONIA DA BOCA
+// ========================================================================
+let mouthTarget=0, speakingTimer=null;
+function pickVoice(){ const voices=window.speechSynthesis?speechSynthesis.getVoices():[]; const ptm=voices.filter(v=>/pt/i.test(v.lang));
+  if(!ptm.length) return null; const wantMale=app.gender==="male";
+  return ptm.find(v=>wantMale?/male|masculin|ricardo|daniel|felipe/i.test(v.name):/female|feminin|luciana|maria|helena|francisca/i.test(v.name))||ptm[0]; }
+function speak(text){
+  if(!("speechSynthesis" in window)){ fakeMouth(text.length); return; }
+  speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang="pt-BR";
+  const v=pickVoice(); if(v) u.voice=v; u.pitch=app.gender==="male"?0.9:1.3; u.rate=1.0;
+  u.onstart=()=>{ setState("speaking","Falando..."); animateMouthWhileSpeaking(); };
+  u.onboundary=()=>{ mouthTarget=0.4+Math.random()*0.6; };
+  u.onend=()=>{ stopMouth(); setState("idle","Pronto"); };
+  u.onerror=()=>{ stopMouth(); setState("idle","Pronto"); };
+  speechSynthesis.speak(u);
+}
+function animateMouthWhileSpeaking(){ clearInterval(speakingTimer); speakingTimer=setInterval(()=>{ mouthTarget=0.25+Math.random()*0.7; },120); }
+function fakeMouth(len){ setState("speaking","Falando..."); animateMouthWhileSpeaking();
+  setTimeout(()=>{ stopMouth(); setState("idle","Pronto"); }, Math.min(8000,400+len*45)); }
+function stopMouth(){ clearInterval(speakingTimer); speakingTimer=null; mouthTarget=0; }
+if("speechSynthesis" in window){ speechSynthesis.onvoiceschanged=()=>{}; }
+
+// ========================================================================
+// AVATAR 3D — rosto mais caprichado, de frente, olhando pra frente
+// ========================================================================
+let renderer,scene,camera,avatar,clock;
+let lowerLip,mouthCavity,eyes=[],blink={next:2.5,t:0,closing:false,amount:0};
+const LOWER_LIP_Y = 1.455;
+
+function mat(color,rough,opts={}){ return new THREE.MeshStandardMaterial(Object.assign({color,roughness:rough,metalness:0.0},opts)); }
+
+function buildAvatar(gender){
+  const canvas=$("canvas3d");
+  if(typeof THREE==="undefined"){ $("chat-msg").textContent="Não consegui carregar o visual 3D (precisa de internet). O resto funciona."; return; }
+  if(renderer){ renderer.dispose(); }
+  renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  scene=new THREE.Scene();
+  camera=new THREE.PerspectiveCamera(32,1,0.1,100);
+  camera.position.set(0,1.62,6.2); camera.lookAt(0,1.55,0);
+
+  // luz: hemisfério suave + luz principal + preenchimento + contorno
+  scene.add(new THREE.HemisphereLight(0xbcd0ff,0x202840,0.75));
+  const key=new THREE.DirectionalLight(0xfff2e6,1.15); key.position.set(3,5,5); scene.add(key);
+  const fill=new THREE.DirectionalLight(0x8fb4ff,0.5); fill.position.set(-4,1,3); scene.add(fill);
+  const rim=new THREE.DirectionalLight(0x6ad6ff,0.9); rim.position.set(-2,3,-5); scene.add(rim);
+
+  const female = gender==="female";
+  const skin=female?0xf2c6ad:0xe9b596;
+  const skinMat=mat(skin,0.68);
+  const hairColor=female?0x4a2c18:0x241c17;
+  const hairMat=mat(hairColor,0.85);
+  const shirt=female?0x9b5bd6:0x2f6fb0;
+
+  avatar=new THREE.Group();
+  eyes=[];
+
+  // ombros / tronco
+  const torso=new THREE.Mesh(new THREE.CylinderGeometry(female?0.78:0.95, female?1.0:1.2, 1.5, 32), mat(shirt,0.75));
+  torso.position.y=0.25; avatar.add(torso);
+  // colarinho/gola
+  const collar=new THREE.Mesh(new THREE.TorusGeometry(0.34,0.09,12,32), mat(shirt,0.6));
+  collar.position.y=1.0; collar.rotation.x=Math.PI*0.5; avatar.add(collar);
+
+  // pescoço
+  const neck=new THREE.Mesh(new THREE.CylinderGeometry(0.26,0.3,0.55,24), skinMat);
+  neck.position.y=1.12; avatar.add(neck);
+
+  // cabeça (oval) com queixo levemente afinado
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.72,48,48), skinMat);
+  head.position.y=1.72; head.scale.set(0.9,1.06,0.92); avatar.add(head);
+  const jaw=new THREE.Mesh(new THREE.SphereGeometry(0.55,40,40), skinMat);
+  jaw.position.y=1.46; jaw.scale.set(0.82,0.72,0.86); avatar.add(jaw);
+
+  // orelhas
+  const earMat=skinMat;
+  const earL=new THREE.Mesh(new THREE.SphereGeometry(0.12,20,20), earMat);
+  earL.position.set(-0.66,1.68,0.02); earL.scale.set(0.6,1,0.7); avatar.add(earL);
+  const earR=earL.clone(); earR.position.x=0.66; avatar.add(earR);
+
+  // olhos: branco + íris + pupila + brilho, com pálpebra
+  function makeEye(x){
+    const g=new THREE.Group();
+    const white=new THREE.Mesh(new THREE.SphereGeometry(0.115,24,24), mat(0xf7f7fa,0.25));
+    white.scale.set(1,0.78,0.7);
+    const iris=new THREE.Mesh(new THREE.SphereGeometry(0.058,24,24), mat(female?0x5a3b22:0x3a6ea5,0.3,{emissive:0x0a0a0a}));
+    iris.position.z=0.082;
+    const pupil=new THREE.Mesh(new THREE.SphereGeometry(0.028,16,16), mat(0x0a0a0a,0.2));
+    pupil.position.z=0.12;
+    const glint=new THREE.Mesh(new THREE.SphereGeometry(0.014,10,10), mat(0xffffff,0.1,{emissive:0x888888}));
+    glint.position.set(0.025,0.03,0.13);
+    g.add(white,iris,pupil,glint);
+    g.position.set(x,1.78,0.6);
+    return g;
+  }
+  const eyeL=makeEye(-0.26), eyeR=makeEye(0.26);
+  avatar.add(eyeL,eyeR); eyes=[eyeL,eyeR];
+
+  // pálpebras (tampa de pele que desce ao piscar) — leve, acima dos olhos
+  // sobrancelhas
+  const browMat=mat(hairColor,0.9);
+  const browL=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.035,0.06), browMat);
+  browL.position.set(-0.26,1.9,0.64); browL.rotation.z=female?0.08:0.02; avatar.add(browL);
+  const browR=browL.clone(); browR.position.x=0.26; browR.rotation.z=-browL.rotation.z; avatar.add(browR);
+
+  // cílios (feminino)
+  if(female){
+    const lashMat=mat(0x201613,0.9);
+    const lashL=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.02,0.07), lashMat);
+    lashL.position.set(-0.26,1.845,0.66); avatar.add(lashL);
+    const lashR=lashL.clone(); lashR.position.x=0.26; avatar.add(lashR);
+  }
+
+  // nariz
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(0.085,0.26,16), skinMat);
+  nose.position.set(0,1.66,0.72); nose.rotation.x=Math.PI*0.5; avatar.add(nose);
+  const noseTip=new THREE.Mesh(new THREE.SphereGeometry(0.055,16,16), skinMat);
+  noseTip.position.set(0,1.6,0.8); avatar.add(noseTip);
+
+  // boca: lábio superior fixo + lábio inferior que desce + cavidade escura + dentes
+  const lipColor=female?0xc0575f:0xa85a52; const lipMat=mat(lipColor,0.45);
+  mouthCavity=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.16,0.05), mat(0x3a1414,0.6));
+  mouthCavity.position.set(0,1.5,0.66); mouthCavity.scale.y=0.25; avatar.add(mouthCavity);
+  const teeth=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.05,0.04), mat(0xf5f3ee,0.3));
+  teeth.position.set(0,1.545,0.69); avatar.add(teeth);
+  const upperLip=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.05,0.07), lipMat);
+  upperLip.position.set(0,1.556,0.7); avatar.add(upperLip);
+  lowerLip=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.06,0.07), lipMat);
+  lowerLip.position.set(0,LOWER_LIP_Y,0.7); avatar.add(lowerLip);
+
+  // CABELO
+  // topo (todos)
+  const hairTop=new THREE.Mesh(new THREE.SphereGeometry(0.78,40,40,0,Math.PI*2,0,Math.PI*0.58), hairMat);
+  hairTop.position.y=1.8; hairTop.scale.set(0.98,1.02,0.98); avatar.add(hairTop);
+  if(female){
+    // volume atrás e laterais compridas
+    const back=new THREE.Mesh(new THREE.SphereGeometry(0.72,32,32), hairMat);
+    back.position.set(0,1.62,-0.18); back.scale.set(1.02,1.2,0.9); avatar.add(back);
+    const strandGeo=new THREE.CylinderGeometry(0.17,0.12,1.5,16);
+    const sL=new THREE.Mesh(strandGeo,hairMat); sL.position.set(-0.6,1.18,-0.02); avatar.add(sL);
+    const sR=sL.clone(); sR.position.x=0.6; avatar.add(sR);
+    // franja leve
+    const bang=new THREE.Mesh(new THREE.SphereGeometry(0.5,28,28,0,Math.PI*2,0,Math.PI*0.4), hairMat);
+    bang.position.set(0,1.98,0.28); bang.scale.set(1,0.6,1); avatar.add(bang);
+  }else{
+    // costeletas curtas
+    const sideL=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.42,0.5), hairMat);
+    sideL.position.set(-0.62,1.72,0); avatar.add(sideL);
+    const sideR=sideL.clone(); sideR.position.x=0.62; avatar.add(sideR);
+  }
+
+  scene.add(avatar);
+  resize3d();
+}
+function resize3d(){ if(!renderer) return; const c=$("canvas3d"); const w=c.clientWidth,h=c.clientHeight;
+  if(w===0||h===0) return; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+window.addEventListener("resize",resize3d);
+
+function startRenderLoop(){
+  if(typeof THREE==="undefined"||!renderer) return; clock=new THREE.Clock();
+  (function loop(){
+    requestAnimationFrame(loop); if(!renderer) return;
+    const dt=clock.getDelta(), t=clock.elapsedTime;
+    if(avatar){ avatar.position.y=Math.sin(t*1.2)*0.025; avatar.rotation.y=Math.sin(t*0.5)*0.045; }
+    // boca: aproxima do alvo e relaxa
+    const open=Math.max(0,mouthTarget);
+    if(lowerLip){ const targetY=LOWER_LIP_Y - open*0.16;
+      lowerLip.position.y += (targetY-lowerLip.position.y)*Math.min(1,dt*18); }
+    if(mouthCavity){ const s=0.25+open*1.4; mouthCavity.scale.y += (s-mouthCavity.scale.y)*Math.min(1,dt*18); }
+    mouthTarget += (0-mouthTarget)*Math.min(1,dt*6);
+    // piscar
+    blink.t+=dt; if(blink.t>blink.next) blink.closing=true;
+    if(eyes.length){
+      if(blink.closing){ blink.amount+=dt*14; if(blink.amount>=1){blink.amount=1;blink.closing=false;} }
+      else if(blink.amount>0){ blink.amount-=dt*14; if(blink.amount<=0){blink.amount=0;blink.t=0;blink.next=2+Math.random()*3;} }
+      const sy=1-blink.amount*0.92; eyes.forEach(e=>e.scale.y=sy);
+    }
+    renderer.render(scene,camera);
+  })();
+}
+window.addEventListener("load", ()=>setTimeout(resize3d,50));
+</script>
+</body>
+</html>
